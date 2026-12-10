@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- 版本：PWA外殼_20261210_1945（1945：LINE 綁定驗證後導回本頁 ?code=&state=，改由外殼以 JSONP 交給 GAS（?api=linecb）完成綁定並顯示結果，不再導回 Google 的 /exec（手機瀏覽器多個 Google 帳號時會出現雲端硬碟錯誤頁）；1147：1147：手機已安裝 App 時，掃 QR 會直接喚起已開著的 App 而不換頁（停在登記頁）→ 接 launchQueue 收到 QR 網址就改開查詢頁；manifest 加 launch_handler；1128：網址帶派任單當日代碼 ?d=&k= 時改開「目前待命」查詢頁（顯示姓名電話），派任單 QR 改連 App；2328：App 圖示換成環狀箭頭＋十字＋心電圖（圖示原檔.jpg）；1130：接手報表下載——登記頁傳來 PDF／Excel，顯示「開啟檔案」按鈕；1118：啟動畫面與登入頁一致——院徽 logo＋橘色「轉診待命系統」；logo 改透明底；0921：替登記頁保存「記住我」憑證） -->
+<!-- 版本：PWA外殼_20261210_2015（2015：LINE 綁定結果頁分辨使用情境——iPhone 從主畫面 App 綁定時結果會開在 Safari（與 App 登入分開），提示直接關閉回主畫面 App；Safari 有「記住我」＝網頁版使用者，只給「回到待命系統」；在 App 內開啟則照舊；1945：1945：LINE 綁定驗證後導回本頁 ?code=&state=，改由外殼以 JSONP 交給 GAS（?api=linecb）完成綁定並顯示結果，不再導回 Google 的 /exec（手機瀏覽器多個 Google 帳號時會出現雲端硬碟錯誤頁）；1147：1147：手機已安裝 App 時，掃 QR 會直接喚起已開著的 App 而不換頁（停在登記頁）→ 接 launchQueue 收到 QR 網址就改開查詢頁；manifest 加 launch_handler；1128：網址帶派任單當日代碼 ?d=&k= 時改開「目前待命」查詢頁（顯示姓名電話），派任單 QR 改連 App；2328：App 圖示換成環狀箭頭＋十字＋心電圖（圖示原檔.jpg）；1130：接手報表下載——登記頁傳來 PDF／Excel，顯示「開啟檔案」按鈕；1118：啟動畫面與登入頁一致——院徽 logo＋橘色「轉診待命系統」；logo 改透明底；0921：替登記頁保存「記住我」憑證） -->
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
@@ -25,7 +25,7 @@
   /* 與 GAS 登入頁相同：logo 在上、橘色系統名稱在下 */
   #splash img.logo { width:min(360px,85vw); height:auto; }
   #splash h1 { margin:0; font-size:22px; font-weight:700; letter-spacing:.15em; color:#c4741f; }
-  #msg { color:var(--muted); font-size:14px; min-height:1.4em; }
+  #msg { color:var(--muted); font-size:14px; min-height:1.4em; max-width:440px; }
   /* 報表下載：要使用者點一下才開啟，手機瀏覽器不允許非點擊觸發的下載 */
   #fileBox { position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom,0px)); background:#fff; border-radius:14px;
     box-shadow:0 8px 30px rgba(0,0,0,.25); padding:14px; display:none; flex-direction:column; gap:10px; z-index:10; }
@@ -157,13 +157,28 @@
   // 離線時也能開出外殼與提示，不是一片空白
   if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(function () {}); }
   // ---------- LINE 綁定結果 ----------
+  function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function lineDone(title, body) {
     clearTimeout(timer);
-    // 從網址移除 code，避免重新整理時重送（state 已用過會顯示失效）
+    // 從網址移除 code，避免重新整理時重送
     try { history.replaceState(null, '', location.pathname); } catch (x) {}
+    // 伺服器的成功訊息原本寫「4 秒後自動回到 App」，外殼不自動跳轉，拿掉這句
+    body = String(body || '').replace(/\s*4 秒後自動回到 App。?/, '');
+    // 判斷使用情境：iPhone 主畫面 App 綁定後，LINE 只能把結果開在 Safari；Safari 與主畫面 App 的登入資料分開存
+    var inApp = window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+    var hasCred = false;
+    try { hasCred = !!JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (x) {}
+    var html = '<div>' + esc(body) + '</div>', label = '回到待命系統';
+    if (inApp) label = '回到待命 App';
+    else if (!hasCred) {
+      html += '<div style="margin-top:14px;text-align:left;line-height:1.7">' +
+        '<b>從手機主畫面的「轉診待命」App 綁定的人：</b>請直接關閉這個頁面，回到主畫面打開 App 即可，不用登入。<br>' +
+        '<b>平常用瀏覽器開啟的人：</b>請按下方按鈕回到待命系統。</div>';
+      label = '用瀏覽器開啟待命系統';
+    }
     document.querySelector('#splash h1').textContent = title;
-    msg.textContent = body;
-    retry.textContent = '回到待命 App';
+    msg.innerHTML = html;
+    retry.textContent = label;
     retry.style.display = 'inline-block';
     retry.removeEventListener('click', load);
     retry.onclick = function () { location.replace(location.pathname); };
