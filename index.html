@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- 版本：PWA外殼_20261210_2015（2015：LINE 綁定結果頁分辨使用情境——iPhone 從主畫面 App 綁定時結果會開在 Safari（與 App 登入分開），提示直接關閉回主畫面 App；Safari 有「記住我」＝網頁版使用者，只給「回到待命系統」；在 App 內開啟則照舊；1945：1945：LINE 綁定驗證後導回本頁 ?code=&state=，改由外殼以 JSONP 交給 GAS（?api=linecb）完成綁定並顯示結果，不再導回 Google 的 /exec（手機瀏覽器多個 Google 帳號時會出現雲端硬碟錯誤頁）；1147：1147：手機已安裝 App 時，掃 QR 會直接喚起已開著的 App 而不換頁（停在登記頁）→ 接 launchQueue 收到 QR 網址就改開查詢頁；manifest 加 launch_handler；1128：網址帶派任單當日代碼 ?d=&k= 時改開「目前待命」查詢頁（顯示姓名電話），派任單 QR 改連 App；2328：App 圖示換成環狀箭頭＋十字＋心電圖（圖示原檔.jpg）；1130：接手報表下載——登記頁傳來 PDF／Excel，顯示「開啟檔案」按鈕；1118：啟動畫面與登入頁一致——院徽 logo＋橘色「轉診待命系統」；logo 改透明底；0921：替登記頁保存「記住我」憑證） -->
+<!-- 版本：PWA外殼_20261211_1000（1000：iPhone 摺疊機主畫面 App 右側留白避開右上狀態列；左右也照安全區讓開；2015：LINE 綁定結果頁分辨使用情境——iPhone 從主畫面 App 綁定時結果會開在 Safari（與 App 登入分開），提示直接關閉回主畫面 App；Safari 有「記住我」＝網頁版使用者，只給「回到待命系統」；在 App 內開啟則照舊；1945：1945：LINE 綁定驗證後導回本頁 ?code=&state=，改由外殼以 JSONP 交給 GAS（?api=linecb）完成綁定並顯示結果，不再導回 Google 的 /exec（手機瀏覽器多個 Google 帳號時會出現雲端硬碟錯誤頁）；1147：1147：手機已安裝 App 時，掃 QR 會直接喚起已開著的 App 而不換頁（停在登記頁）→ 接 launchQueue 收到 QR 網址就改開查詢頁；manifest 加 launch_handler；1128：網址帶派任單當日代碼 ?d=&k= 時改開「目前待命」查詢頁（顯示姓名電話），派任單 QR 改連 App；2328：App 圖示換成環狀箭頭＋十字＋心電圖（圖示原檔.jpg）；1130：接手報表下載——登記頁傳來 PDF／Excel，顯示「開啟檔案」按鈕；1118：啟動畫面與登入頁一致——院徽 logo＋橘色「轉診待命系統」；logo 改透明底；0921：替登記頁保存「記住我」憑證） -->
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
@@ -18,7 +18,12 @@
   :root { --orange:#d98c3b; --ink:#1d2733; --muted:#5d6b7a; --bg:#f6f4f1; }
   html, body { margin:0; height:100%; background:var(--bg); font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif; color:var(--ink); }
   /* 狀態列下方留安全區，iframe 佔滿其餘空間 */
-  body { padding-top:env(safe-area-inset-top,0px); box-sizing:border-box; }
+  body { padding-top:env(safe-area-inset-top,0px); padding-left:env(safe-area-inset-left,0px); padding-right:env(safe-area-inset-right,0px); box-sizing:border-box; }
+  /* 20261211_1000：iPhone 摺疊機展開（畫面接近方形）從主畫面開 App 時，系統狀態列浮在右上角、不回報安全區，
+     內容會跑到它底下 → 只在這種情況右側固定留白。一般直版手機、瀏覽器版、Android 不受影響（class 由下方 JS 判斷 iOS 主畫面 App） */
+  @media (min-aspect-ratio: 3/5) and (max-width: 700px) {
+    html.iosApp body { padding-right:max(env(safe-area-inset-right,0px), 80px); }
+  }
   #app { display:block; width:100%; height:100%; border:0; }
   #splash { position:fixed; inset:0; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:24px; text-align:center; transition:opacity .3s; }
   #splash.hide { opacity:0; pointer-events:none; }
@@ -50,6 +55,10 @@
   <div id="msg">載入中…</div>
   <button id="retry" type="button">重新載入</button>
 </div>
+<script>
+  // navigator.standalone 只有 iOS 主畫面 App 為 true（Safari、Android 都不是）
+  if (window.navigator.standalone === true) document.documentElement.classList.add('iosApp');
+</script>
 <script>
   // GAS 部署網址（與派任單 表單JS 的 GAS_URL 相同）；重新部署成新網址時只要改這一行
   var GAS_URL = 'https://script.google.com/macros/s/AKfycbzF51OdZM44naHSe0DwNJtS2XdMQAvT7PbL_BG0ezh5F0vaNVyAVAB9vjFGq1858NI/exec';
