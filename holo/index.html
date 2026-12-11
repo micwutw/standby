@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- 版本：立體急診醫師_20261211_1330（1330：主角換成 VRoid 官方範例 AvatarSample_A（avatar_a.vrm，貼圖縮至 1024），程式加白袍與聽診器、眨眼、轉頭、揮手；1205：1205：眼睛放大、表情改柔和、角色不接陰影、白袍條紋修正；1150：1150：主角改動漫風（一般頭身、卡通渲染描邊、大眼、馬尾、眨眼）；1130：加呼吸器、超音波、輸液幫浦、無影燈、氧氣鋼瓶、抽吸瓶、手套盒、銳器盒、時鐘、白板、甦醒球；1115：房間殼不擋光、牆面不接影子；1100：頭部追蹤視差測試：Q 版急診醫師＋急救室，前鏡頭追臉，畫面依眼睛位置做離軸投影） -->
+<!-- 版本：立體急診醫師_20261211_1400（1400：房間加深到 30 公分＋遠處霧化、醫師移到前方、螢幕前加浮空全息物件與連到後牆的細線、頭部位移放大 1.3 倍與立體加強／減弱按鈕、自適應平滑降低延遲；1330：1330：主角換成 VRoid 官方範例 AvatarSample_A（avatar_a.vrm，貼圖縮至 1024），程式加白袍與聽診器、眨眼、轉頭、揮手；1205：1205：眼睛放大、表情改柔和、角色不接陰影、白袍條紋修正；1150：1150：主角改動漫風（一般頭身、卡通渲染描邊、大眼、馬尾、眨眼）；1130：加呼吸器、超音波、輸液幫浦、無影燈、氧氣鋼瓶、抽吸瓶、手套盒、銳器盒、時鐘、白板、甦醒球；1115：房間殼不擋光、牆面不接影子；1100：頭部追蹤視差測試：Q 版急診醫師＋急救室，前鏡頭追臉，畫面依眼睛位置做離軸投影） -->
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
@@ -46,6 +46,8 @@
   <button type="button" data-k="flipY">上下反向</button>
   <button type="button" data-k="near">感覺太遠</button>
   <button type="button" data-k="far">感覺太近</button>
+  <button type="button" data-k="more">立體加強</button>
+  <button type="button" data-k="less">立體減弱</button>
 </div>
 <script type="module">
 import * as THREE from 'three';
@@ -59,7 +61,7 @@ const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_detector/bla
 const IPD = 6.3;                 // 平均瞳距（公分），用兩眼在影像中的距離推算臉離螢幕多遠
 const HFOV = 62 * Math.PI / 180; // 前鏡頭水平視角估計值；不準時用「感覺太遠／太近」修正
 const PX_PER_CM = 163 / 2.54;    // iPhone 約 163 CSS px／英吋，用來把畫面換算成實際公分
-const opt = { flipX: false, flipY: false, zGain: 1 };
+const opt = { flipX: false, flipY: false, zGain: 1, gain: 1.3 };   // gain：頭部左右上下位移的放大倍數，略誇張比物理正確更有立體感
 
 const hud = document.getElementById('hud');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -73,7 +75,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b1418);
 const camera = new THREE.PerspectiveCamera();
 let W = 7, H = 11;               // 螢幕實際寬高（公分），resize 時重算
-const D = 14;                    // 急救室深度（公分）
+const D = 30;                    // 急救室深度（公分）：越深，前後物體的視差差距越大
+scene.fog = new THREE.Fog(0x0b1418, 45, 120);
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.1));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -244,6 +247,7 @@ function buildRoom() {
 
   // 醫師腳下的光環（全息感）
   ring.position.set(0, fy + .03, docZ());
+  buildHolo(s);
   doc.position.set(0, fy, docZ());
   docH = Math.min(s * 7.2, H * .62); doc.scale.setScalar(docH / modelH);   // 醫師身高約佔房間高度六成
 
@@ -251,7 +255,36 @@ function buildRoom() {
   const sc = sun.shadow.camera; sc.left = -W; sc.right = W; sc.top = D; sc.bottom = -D; sc.near = 1; sc.far = 60; sc.updateProjectionMatrix();
 }
 let docH = 7;
-const docZ = () => -3.2;   // 醫師站在螢幕後方約 3 公分處，頭轉動時視差最明顯
+// ---------- 浮在螢幕前面的全息物件（z > 0）：凸出螢幕是最強的立體線索；細線連到後牆，讓眼睛讀出前後距離 ----------
+let holoG = null; const holoItems = [];
+function buildHolo(s) {
+  if (holoG) scene.remove(holoG);
+  holoG = new THREE.Group(); scene.add(holoG); holoItems.length = 0;
+  const glow = (c, o = .85) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: .55, transparent: true, opacity: o, roughness: .3 });
+  const k = Math.min(W, H) * .1;
+  // 物件放在左右兩側、不擋住醫師，也離螢幕邊緣有距離（太靠邊會被螢幕框切掉，立體感就破了）
+  const heart = new THREE.Group();
+  [-1, 1].forEach(sd => { const b = new THREE.Mesh(new THREE.SphereGeometry(k * .32, 24, 16), glow(0xff3355)); b.position.set(sd * k * .24, k * .12, 0); heart.add(b); });
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(k * .5, k * .7, 24), glow(0xff3355)); tip.rotation.z = Math.PI; tip.position.y = -k * .3; tip.scale.z = .65; heart.add(tip);
+  const cross = new THREE.Group();
+  cross.add(new THREE.Mesh(new THREE.BoxGeometry(k * .9, k * .3, k * .3), glow(0xffffff, .9)));
+  cross.add(new THREE.Mesh(new THREE.BoxGeometry(k * .3, k * .9, k * .3), glow(0xffffff, .9)));
+  const crossBg = new THREE.Mesh(new THREE.CylinderGeometry(k * .62, k * .62, k * .18, 32), glow(0xd32f2f, .8)); crossBg.rotation.x = Math.PI / 2; crossBg.position.z = -k * .1; cross.add(crossBg);
+  const pill = new THREE.Group();
+  const p1 = new THREE.Mesh(new THREE.CapsuleGeometry(k * .18, k * .4, 8, 16), glow(0x4fc3ff)); p1.rotation.z = .9; pill.add(p1);
+  const ecgPts = []; for (let i = 0; i <= 40; i++) { const t = i / 40; let y = 0; if (t > .4 && t < .45) y = -.15; else if (t >= .45 && t < .5) y = 1; else if (t >= .5 && t < .55) y = -.35; else if (t > .65 && t < .78) y = Math.sin((t - .65) / .13 * Math.PI) * .25; ecgPts.push(new THREE.Vector3((t - .5) * k * 2.2, y * k * .55, 0)); }
+  const ecgLine = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ecgPts, false, 'catmullrom', .1), 120, k * .045, 6), glow(0x39ff7a, .95));
+  const items = [[heart, -W * .26, H * .2, 4.5], [cross, W * .26, H * .3, 3], [pill, W * .24, -H * .02, 6], [ecgLine, -W * .2, -H * .08, 2.5]];
+  const lineM = new THREE.LineBasicMaterial({ color: 0x6fe4ff, transparent: true, opacity: .85 });
+  items.forEach(([o, x, y, z], i) => {
+    o.position.set(x, y, z); holoG.add(o); holoItems.push({ o, y, ph: i * 1.7 });
+    // 從物件拉一條細線到後牆，並在後牆畫一個小圈當落點
+    holoG.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, y, z), new THREE.Vector3(x, y, -D + .05)]), lineM));
+    const dot = new THREE.Mesh(new THREE.RingGeometry(k * .12, k * .18, 24), new THREE.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: .6 }));
+    dot.position.set(x, y, -D + .06); holoG.add(dot);
+  });
+}
+const docZ = () => -2.2;   // 醫師站在最前面（螢幕後約 2 公分），儀器在深處，前後視差明顯
 
 function drawEcg(now) {
   if (!ecg) return;
@@ -471,8 +504,8 @@ function track(now) {
   const fpx = vw / 2 / Math.tan(HFOV / 2);
   const z = IPD * fpx / dpx * opt.zGain;
   // 前鏡頭原始影像沒有鏡像：人往自己的右邊移，臉在影像中往左 → x 取負號
-  const x = -(mx - .5) * vw * z / fpx * (opt.flipX ? -1 : 1);
-  const y = -(my - .5) * vh * z / fpx * (opt.flipY ? -1 : 1) + H / 2 + .8;   // 鏡頭在螢幕上緣外約 0.8 公分
+  const x = -(mx - .5) * vw * z / fpx * (opt.flipX ? -1 : 1) * opt.gain;
+  const y = (-(my - .5) * vh * z / fpx * (opt.flipY ? -1 : 1) + H / 2 + .8) * opt.gain;   // 鏡頭在螢幕上緣外約 0.8 公分
   target.set(x, y, Math.max(12, Math.min(90, z)));
 }
 
@@ -487,6 +520,8 @@ document.getElementById('set').onclick = ev => {
   if (k === 'flipX' || k === 'flipY') opt[k] = !opt[k];
   if (k === 'near') opt.zGain *= .85;
   if (k === 'far') opt.zGain *= 1.15;
+  if (k === 'more') opt.gain *= 1.25;
+  if (k === 'less') opt.gain /= 1.25;
 };
 
 // ---------- 動畫 ----------
@@ -496,7 +531,8 @@ function loop(now) {
   const t = clock.getElapsedTime();
   if (mode === 'cam') track(now);
   if (mode === 'idle') target.set(Math.sin(t * .6) * 8, Math.sin(t * .4) * 3, 35);   // 開始前自動擺動，先看效果
-  eye.lerp(target, mode === 'cam' ? .35 : .15);                                       // 平滑，避免偵測抖動
+  const gap = eye.distanceTo(target);
+  eye.lerp(target, mode === 'cam' ? Math.min(.9, .25 + gap * .12) : .2);             // 差距越大跟得越快：靜止不抖、移動不延遲
   applyCamera();
 
   if (vrm) {
@@ -504,6 +540,11 @@ function loop(now) {
     lookTarget.position.copy(eye);
     vrm.update(Math.min(dclock.getDelta(), .05));
   }
+  holoItems.forEach(({ o, y, ph }, i) => {
+    o.position.y = y + Math.sin(t * 1.2 + ph) * .25;
+    if (i === 0) o.scale.setScalar(1 + Math.max(0, Math.sin(t * 7.5)) * .12);   // 心跳
+    else o.rotation.y = t * (i === 1 ? .8 : 1.3);
+  });
   ring.material.opacity = .45 + Math.sin(t * 3) * .25;
   ring.scale.setScalar((1 + Math.sin(t * 3) * .05) * docH / 8.5);
 
