@@ -1,0 +1,359 @@
+<!doctype html>
+<!-- 版本：立體急診醫師_20261211_1115（1115：房間殼不擋光、牆面不接影子；1100：頭部追蹤視差測試：Q 版急診醫師＋急救室，前鏡頭追臉，畫面依眼睛位置做離軸投影） -->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>立體急診醫師（測試）</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: -apple-system, "PingFang TC", sans-serif; color: #fff; }
+  canvas { display: block; touch-action: none; }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+    background: rgba(10, 20, 25, .82); text-align: center; padding: 24px; z-index: 5; line-height: 1.6; }
+  #start h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: .1em; color: #ffd27a; }
+  #start p { margin: 0; font-size: 14px; color: #cfe; }
+  #start button { font-size: 17px; padding: 12px 22px; border: 0; border-radius: 12px; font-weight: 700; min-width: 220px; }
+  #goCam { background: #d98c3b; color: #fff; }
+  #goTouch { background: #2c4a55; color: #dff; }
+  #hud { position: fixed; left: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); font-size: 11px; opacity: .65; z-index: 4;
+    white-space: pre; background: rgba(0,0,0,.35); padding: 4px 6px; border-radius: 6px; }
+  #set { position: fixed; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); z-index: 4; display: none; gap: 6px; flex-direction: column; }
+  #set.show { display: flex; }
+  #set button { font-size: 12px; padding: 6px 10px; border: 0; border-radius: 8px; background: rgba(255,255,255,.85); color: #123; }
+  video { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<div id="start">
+  <h1>立體急診醫師</h1>
+  <p>頭部追蹤立體效果測試<br>手機直立放好，臉離螢幕約 30–40 公分<br>頭往左右上下移動，角度會跟著轉</p>
+  <p style="font-size:12px;color:#9bb">前鏡頭影像只在手機上計算臉的位置，不錄影、不上傳</p>
+  <button id="goCam" type="button">開始（使用前鏡頭）</button>
+  <button id="goTouch" type="button">不用相機，用手指拖曳</button>
+</div>
+<div id="hud">準備中</div>
+<div id="set">
+  <button type="button" data-k="flipX">左右反向</button>
+  <button type="button" data-k="flipY">上下反向</button>
+  <button type="button" data-k="near">感覺太遠</button>
+  <button type="button" data-k="far">感覺太近</button>
+</div>
+<script type="module">
+import * as THREE from 'three';
+
+// ---------- 基本設定 ----------
+// 世界單位＝公分；螢幕平面在 z=0，觀看者在 +z，急救室往螢幕裡面（-z）延伸
+const VISION = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
+const IPD = 6.3;                 // 平均瞳距（公分），用兩眼在影像中的距離推算臉離螢幕多遠
+const HFOV = 62 * Math.PI / 180; // 前鏡頭水平視角估計值；不準時用「感覺太遠／太近」修正
+const PX_PER_CM = 163 / 2.54;    // iPhone 約 163 CSS px／英吋，用來把畫面換算成實際公分
+const opt = { flipX: false, flipY: false, zGain: 1 };
+
+const hud = document.getElementById('hud');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1418);
+const camera = new THREE.PerspectiveCamera();
+let W = 7, H = 11;               // 螢幕實際寬高（公分），resize 時重算
+const D = 14;                    // 急救室深度（公分）
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+scene.add(sun, sun.target);
+
+// ---------- 小工具 ----------
+const M = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: .6, metalness: 0 }, o));
+function mesh(geo, mat, x = 0, y = 0, z = 0, parent) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+  if (parent) parent.add(m); return m;
+}
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+function tileTex(base, line, n) {
+  return canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h); g.strokeStyle = line; g.lineWidth = 3;
+    for (let i = 0; i <= n; i++) { const p = i * w / n; g.beginPath(); g.moveTo(p, 0); g.lineTo(p, h); g.stroke(); g.beginPath(); g.moveTo(0, p); g.lineTo(w, p); g.stroke(); }
+  });
+}
+
+// ---------- 急救室（依螢幕大小重建：牆面正好貼齊螢幕四邊，像從窗戶往裡看） ----------
+let room = null, ecg = null;
+function buildRoom() {
+  if (room) scene.remove(room);
+  room = new THREE.Group(); scene.add(room);
+  const s = Math.min(W / 7.3, 1.3);   // 家具縮放：以 7.3 公分寬的螢幕為基準
+  const fy = -H / 2, cy = H / 2;
+
+  const floorT = tileTex('#cfd8d3', '#aab7b0', 4); floorT.wrapS = floorT.wrapT = THREE.RepeatWrapping; floorT.repeat.set(W / 3, D / 3);
+  const wallT = tileTex('#e4f1ec', '#c9ddd6', 6); wallT.wrapS = wallT.wrapT = THREE.RepeatWrapping;
+  const floor = mesh(new THREE.PlaneGeometry(W, D), M(0xffffff, { map: floorT }), 0, fy, -D / 2, room); floor.rotation.x = -Math.PI / 2;
+  const ceil = mesh(new THREE.PlaneGeometry(W, D), M(0xf4f7f6), 0, cy, -D / 2, room); ceil.rotation.x = Math.PI / 2;
+  const back = mesh(new THREE.PlaneGeometry(W, H), M(0xffffff, { map: wallT.clone() }), 0, 0, -D, room);
+  back.material.map.repeat.set(W / 2.5, H / 2.5); back.material.map.needsUpdate = true;
+  const wl = mesh(new THREE.PlaneGeometry(D, H), M(0xffffff, { map: wallT.clone() }), -W / 2, 0, -D / 2, room); wl.rotation.y = Math.PI / 2;
+  const wr = mesh(new THREE.PlaneGeometry(D, H), M(0xffffff, { map: wallT.clone() }), W / 2, 0, -D / 2, room); wr.rotation.y = -Math.PI / 2;
+  [wl, wr].forEach(w => { w.material.map.repeat.set(D / 2.5, H / 2.5); w.material.map.needsUpdate = true; });
+  // 房間的殼不擋光（天花板在燈和醫師之間，會讓整間變暗）；只有地板接影子，牆面避免陰影邊界的三角形色塊
+  [floor, ceil, back, wl, wr].forEach(m => { m.castShadow = false; m.receiveShadow = false; });
+  floor.receiveShadow = true;
+  ceil.material.emissive = new THREE.Color(0x9aa7a3); ceil.material.emissiveIntensity = .6;
+  // 牆腳綠色踢腳板，加強深度線條
+  const kick = M(0x3f8f7a);
+  mesh(new THREE.BoxGeometry(W, .5, .1), kick, 0, fy + .25, -D + .05, room);
+  mesh(new THREE.BoxGeometry(.1, .5, D), kick, -W / 2 + .05, fy + .25, -D / 2, room);
+  mesh(new THREE.BoxGeometry(.1, .5, D), kick, W / 2 - .05, fy + .25, -D / 2, room);
+  // 天花板燈
+  for (let i = 0; i < 2; i++) {
+    const l = mesh(new THREE.BoxGeometry(W * .5, .08, 1.6), M(0xffffff, { emissive: 0xffffff, emissiveIntensity: 1.2 }), 0, cy - .05, -3.5 - i * 6, room);
+    l.castShadow = false;
+  }
+
+  // 「急救室」標示
+  const sign = canvasTex(512, 128, (g, w, h) => {
+    g.fillStyle = '#c62828'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.textAlign = 'center';
+    g.font = 'bold 62px "PingFang TC", sans-serif'; g.fillText('急救室', w / 2, 70);
+    g.font = 'bold 26px sans-serif'; g.fillText('RESUSCITATION', w / 2, 110);
+  });
+  mesh(new THREE.PlaneGeometry(3.2 * s, .8 * s), new THREE.MeshBasicMaterial({ map: sign }), 0, cy - 1.2 * s, -D + .02, room);
+
+  // 牆上生理監視器（心電圖會動）
+  const ecgCanvas = document.createElement('canvas'); ecgCanvas.width = 256; ecgCanvas.height = 160;
+  const ecgTex = new THREE.CanvasTexture(ecgCanvas); ecgTex.colorSpace = THREE.SRGBColorSpace;
+  const mon = new THREE.Group(); mon.position.set(-W / 2 + 1.9 * s, fy + H * .58, -D + .4); room.add(mon);
+  mesh(new THREE.BoxGeometry(2.6 * s, 1.8 * s, .5), M(0x2b3238), 0, 0, 0, mon);
+  mesh(new THREE.PlaneGeometry(2.3 * s, 1.45 * s), new THREE.MeshBasicMaterial({ map: ecgTex }), 0, 0, .26, mon);
+  mesh(new THREE.BoxGeometry(.3, .3, 1.2), M(0x8a949c), 0, -.6 * s, -.6, mon);
+  ecg = { c: ecgCanvas, t: ecgTex, x: 0, last: 0 };
+
+  // 牆上氧氣、抽吸出口
+  [['#2e9e4f', -.6], ['#f5f5f5', 0], ['#e0b400', .6]].forEach(([c, dx]) => {
+    const o = mesh(new THREE.CylinderGeometry(.18 * s, .18 * s, .15, 16), M(c), W / 2 - 2.2 * s + dx * s, fy + H * .5, -D + .1, room); o.rotation.x = Math.PI / 2;
+  });
+
+  // 急救推車（紅色，靠左後方）
+  const cart = new THREE.Group(); cart.position.set(-W / 2 + 1.3 * s, fy, -D + 2.2 * s); room.add(cart);
+  mesh(new THREE.BoxGeometry(1.9 * s, 2.6 * s, 1.5 * s), M(0xd32f2f, { roughness: .4 }), 0, 1.5 * s, 0, cart);
+  for (let i = 0; i < 4; i++) mesh(new THREE.BoxGeometry(1.7 * s, .06, .02), M(0x7a1010), 0, .55 * s + i * .62 * s, .76 * s, cart);
+  for (let i = 0; i < 4; i++) mesh(new THREE.BoxGeometry(.5 * s, .08, .06), M(0xdddddd, { metalness: .6 }), 0, .8 * s + i * .62 * s, .8 * s, cart);
+  mesh(new THREE.BoxGeometry(1.2 * s, .6 * s, .9 * s), M(0xf2c94c), 0, 3.1 * s, 0, cart);           // 去顫器
+  mesh(new THREE.PlaneGeometry(.6 * s, .35 * s), M(0x113322, { emissive: 0x2cff8a, emissiveIntensity: .5 }), -.2 * s, 3.15 * s, .46 * s, cart);
+  [-.7, .7].forEach(dx => [-.5, .5].forEach(dz => { const w = mesh(new THREE.CylinderGeometry(.14 * s, .14 * s, .1, 12), M(0x222222), dx * s, .14 * s, dz * s, cart); w.rotation.z = Math.PI / 2; }));
+
+  // 急救床（靠右後方）
+  const bed = new THREE.Group(); bed.position.set(W / 2 - 2.0 * s, fy, -D + 3.6 * s); bed.rotation.y = -.25; room.add(bed);
+  mesh(new THREE.BoxGeometry(2.4 * s, .25 * s, 5 * s), M(0x9aa5ad, { metalness: .5, roughness: .3 }), 0, 1.6 * s, 0, bed);
+  mesh(new THREE.BoxGeometry(2.2 * s, .4 * s, 4.8 * s), M(0x5b8fd6), 0, 1.92 * s, 0, bed);
+  mesh(new THREE.BoxGeometry(1.5 * s, .3 * s, .9 * s), M(0xffffff), 0, 2.25 * s, -1.8 * s, bed);
+  mesh(new THREE.BoxGeometry(2.25 * s, .1, 2.4 * s), M(0xeaf2ff), 0, 2.15 * s, .9 * s, bed);
+  [-1, 1].forEach(dx => [-2, 2].forEach(dz => {
+    mesh(new THREE.CylinderGeometry(.08 * s, .08 * s, 1.5 * s, 8), M(0x9aa5ad, { metalness: .6 }), dx * s, .85 * s, dz * s, bed);
+    const w = mesh(new THREE.CylinderGeometry(.16 * s, .16 * s, .1, 12), M(0x222222), dx * s, .16 * s, dz * s, bed); w.rotation.z = Math.PI / 2;
+  }));
+  // 點滴架
+  const iv = new THREE.Group(); iv.position.set(W / 2 - .7 * s, fy, -D + 1.3 * s); room.add(iv);
+  mesh(new THREE.CylinderGeometry(.05 * s, .05 * s, 6 * s, 8), M(0xb0bac2, { metalness: .7, roughness: .3 }), 0, 3 * s, 0, iv);
+  mesh(new THREE.CylinderGeometry(.6 * s, .6 * s, .06, 5), M(0x9aa5ad), 0, .05, 0, iv);
+  mesh(new THREE.BoxGeometry(.5 * s, .8 * s, .2 * s), M(0xcfefff, { transparent: true, opacity: .7 }), .35 * s, 5.4 * s, 0, iv);
+
+  // 醫師腳下的光環（全息感）
+  ring.position.set(0, fy + .03, docZ());
+  doc.position.set(0, fy, docZ());
+  doc.scale.setScalar(Math.min(s, H / 12));
+
+  sun.position.set(W * .3, cy + 6, 6); sun.target.position.set(0, fy, -D / 2);
+  const sc = sun.shadow.camera; sc.left = -W; sc.right = W; sc.top = D; sc.bottom = -D; sc.near = 1; sc.far = 60; sc.updateProjectionMatrix();
+}
+const docZ = () => -3.2;   // 醫師站在螢幕後方約 3 公分處，頭轉動時視差最明顯
+
+function drawEcg(now) {
+  if (!ecg) return;
+  const g = ecg.c.getContext('2d'), w = ecg.c.width, h = ecg.c.height;
+  if (!ecg.last) { g.fillStyle = '#031208'; g.fillRect(0, 0, w, h); ecg.last = now; }
+  const steps = Math.min(8, Math.round((now - ecg.last) / 16)); if (!steps) return; ecg.last = now;
+  for (let i = 0; i < steps; i++) {
+    const x = ecg.x, t = (now / 1000 * 1.2 + i * .004) % 1;   // 每分鐘約 72 下
+    let y = 0;                                                  // 簡化的 P-QRS-T 波形
+    if (t < .1) y = Math.sin(t / .1 * Math.PI) * 6;
+    else if (t > .16 && t < .19) y = -8; else if (t >= .19 && t < .22) y = 40; else if (t >= .22 && t < .25) y = -14;
+    else if (t > .4 && t < .55) y = Math.sin((t - .4) / .15 * Math.PI) * 10;
+    g.fillStyle = '#031208'; g.fillRect(x, 0, 6, h);
+    g.fillStyle = '#39ff7a'; g.fillRect(x, 70 - y, 2, 2);
+    ecg.x = (x + 1) % w;
+  }
+  g.fillStyle = '#031208'; g.fillRect(150, 112, 106, 48);
+  g.fillStyle = '#39ff7a'; g.font = 'bold 26px sans-serif'; g.fillText('HR 72', 160, 140);
+  g.fillStyle = '#4fc3ff'; g.font = 'bold 16px sans-serif'; g.fillText('SpO2 99', 160, 157);
+  ecg.t.needsUpdate = true;
+}
+
+// ---------- Q 版急診醫師（全部用基本幾何組成，原創造型） ----------
+const doc = new THREE.Group(); scene.add(doc);
+const skin = M(0xffd9b8), hairM = M(0x3a2a20, { roughness: .8 }), coatM = M(0xffffff, { roughness: .5, side: THREE.DoubleSide });
+const scrubM = M(0x2f78c4), black = M(0x111111, { roughness: .3 }), white = M(0xffffff, { emissive: 0xffffff, emissiveIntensity: .6 });
+const body = new THREE.Group(); body.position.y = 1.35; doc.add(body);
+// 腿與鞋
+[-.38, .38].forEach(x => {
+  mesh(new THREE.CapsuleGeometry(.3, .7, 6, 12), scrubM, x, .55, 0, doc);
+  mesh(new THREE.BoxGeometry(.5, .25, .8), M(0x333a44), x, .12, .12, doc);
+});
+// 身體：藍色刷手服＋前襟敞開的白袍
+mesh(new THREE.CylinderGeometry(.82, 1.0, 2.0, 24), scrubM, 0, 1.0, 0, body);
+const gap = .9;   // 白袍前方開口角度（弧度），露出裡面的刷手服
+mesh(new THREE.CylinderGeometry(.95, 1.28, 2.35, 32, 1, true, gap / 2, Math.PI * 2 - gap), coatM, 0, .9, 0, body);
+mesh(new THREE.CylinderGeometry(.93, .95, .12, 24), coatM, 0, 2.05, 0, body);              // 肩線
+[-1, 1].forEach(sd => {                                                                   // 翻領
+  const lap = mesh(new THREE.BoxGeometry(.32, .9, .06), coatM, sd * .3, 1.65, .9, body); lap.rotation.z = sd * .35; lap.rotation.x = -.15;
+});
+mesh(new THREE.BoxGeometry(.5, .45, .06), coatM, -.62, .35, 1.05, body);                   // 口袋
+mesh(new THREE.BoxGeometry(.5, .45, .06), coatM, .62, .35, 1.05, body);
+mesh(new THREE.CylinderGeometry(.04, .04, .4, 8), M(0x1e5bd6), .5, 1.6, .92, body);       // 胸前口袋的筆
+const badge = canvasTex(128, 64, (g, w, h) => {
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = '#c62828'; g.fillRect(0, 0, w, 18);
+  g.fillStyle = '#c62828'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.fillText('ER', w / 2, 56);
+});
+const bd = mesh(new THREE.PlaneGeometry(.42, .22), new THREE.MeshBasicMaterial({ map: badge }), -.5, 1.5, .99, body); bd.rotation.y = -.35;
+// 聽診器：掛在脖子的弧形管＋胸件
+const steth = mesh(new THREE.TorusGeometry(.55, .045, 8, 32, Math.PI * 1.25), M(0x333333, { roughness: .3 }), 0, 1.75, .25, body);
+steth.rotation.set(Math.PI / 2 + .5, 0, -Math.PI * .125);
+mesh(new THREE.CylinderGeometry(.13, .13, .07, 16), M(0xcfd6dc, { metalness: .9, roughness: .2 }), .38, 1.05, .98, body).rotation.x = Math.PI / 2;
+// 手臂（肩膀為軸心，右手會揮手）
+function arm(sd) {
+  const a = new THREE.Group(); a.position.set(sd * 1.0, 1.85, 0); body.add(a);
+  mesh(new THREE.CapsuleGeometry(.27, .9, 6, 12), coatM, 0, -.6, 0, a);
+  mesh(new THREE.SphereGeometry(.24, 16, 12), skin, 0, -1.2, 0, a);
+  a.rotation.z = sd * .25; return a;
+}
+const armL = arm(-1), armR = arm(1);
+// 頭（Q 版大頭）
+const head = new THREE.Group(); head.position.y = 2.25 + 1.35; doc.add(head);
+mesh(new THREE.SphereGeometry(1.35, 32, 24), skin, 0, 1.2, 0, head);
+const hair = mesh(new THREE.SphereGeometry(1.42, 32, 24, 0, Math.PI * 2, 0, Math.PI * .55), hairM, 0, 1.28, -.08, head);
+hair.rotation.x = -.35;
+[-.7, -.25, .25, .7].forEach((x, i) => mesh(new THREE.SphereGeometry(.38, 16, 12), hairM, x, 2.2 - Math.abs(x) * .3, .85 - Math.abs(x) * .25, head));  // 瀏海
+[-1, 1].forEach(sd => {
+  mesh(new THREE.SphereGeometry(.2, 16, 12), black, sd * .48, 1.15, 1.22, head);                       // 眼睛
+  mesh(new THREE.SphereGeometry(.07, 8, 8), white, sd * .48 + .07, 1.24, 1.38, head);                 // 眼睛反光
+  const brow = mesh(new THREE.BoxGeometry(.32, .07, .05), hairM, sd * .48, 1.48, 1.25, head); brow.rotation.z = -sd * .12;
+  const blush = mesh(new THREE.CircleGeometry(.18, 20), M(0xff8f9a, { transparent: true, opacity: .55 }), sd * .82, .85, 1.12, head); blush.rotation.y = sd * .55;
+  mesh(new THREE.SphereGeometry(.2, 12, 10), skin, sd * 1.33, 1.1, 0, head);                          // 耳朵
+});
+const mouth = mesh(new THREE.TorusGeometry(.2, .045, 8, 20, Math.PI), M(0xa03030), 0, .78, 1.27, head); mouth.rotation.z = Math.PI;
+// 腳下光環
+const ring = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.0, 48), new THREE.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: .7, side: THREE.DoubleSide }));
+ring.rotation.x = -Math.PI / 2; scene.add(ring);
+
+// ---------- 眼睛位置 → 離軸投影 ----------
+// 把螢幕當成一扇窗：相機放在觀看者眼睛的位置，視錐的四邊對齊螢幕四邊，畫面就會像真的有深度
+const eye = new THREE.Vector3(0, 0, 35), target = eye.clone();
+function applyCamera() {
+  const n = .5, f = 300, e = eye;
+  camera.position.copy(e); camera.quaternion.identity(); camera.updateMatrixWorld();
+  camera.projectionMatrix.makePerspective((-W / 2 - e.x) * n / e.z, (W / 2 - e.x) * n / e.z, (H / 2 - e.y) * n / e.z, (-H / 2 - e.y) * n / e.z, n, f);
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+}
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  W = innerWidth / PX_PER_CM; H = innerHeight / PX_PER_CM;
+  buildRoom();
+}
+addEventListener('resize', resize); resize();
+
+// ---------- 輸入：前鏡頭追臉，或手指拖曳 ----------
+let mode = 'idle', detector = null, video = document.getElementById('v'), lastVT = -1, lostAt = 0;
+function pointer(ev) {
+  if (mode !== 'touch') return;
+  const p = ev.touches ? ev.touches[0] : ev;
+  target.set((p.clientX / innerWidth - .5) * 30, -(p.clientY / innerHeight - .5) * 30, 35);
+}
+addEventListener('pointermove', pointer); addEventListener('touchmove', pointer, { passive: true });
+
+async function startCam() {
+  hud.textContent = '開啟前鏡頭…';
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+  video.srcObject = stream; await video.play();
+  hud.textContent = '載入臉部偵測…';
+  const { FaceDetector, FilesetResolver } = await import(VISION + '/vision_bundle.mjs');
+  const fs = await FilesetResolver.forVisionTasks(VISION + '/wasm');
+  const make = d => FaceDetector.createFromOptions(fs, { baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', minDetectionConfidence: .5 });
+  try { detector = await make('GPU'); } catch (e) { detector = await make('CPU'); }   // 部分 iPhone 不支援 GPU 推論
+  mode = 'cam';
+}
+function track(now) {
+  if (!detector || video.readyState < 2 || video.currentTime === lastVT) return;
+  lastVT = video.currentTime;
+  const r = detector.detectForVideo(video, now);
+  if (!r.detections.length) { if (!lostAt) lostAt = now; return; }
+  lostAt = 0;
+  const k = r.detections[0].keypoints, vw = video.videoWidth, vh = video.videoHeight;   // keypoints 0、1＝兩眼
+  const mx = (k[0].x + k[1].x) / 2, my = (k[0].y + k[1].y) / 2;
+  const dpx = Math.hypot((k[0].x - k[1].x) * vw, (k[0].y - k[1].y) * vh);
+  const fpx = vw / 2 / Math.tan(HFOV / 2);
+  const z = IPD * fpx / dpx * opt.zGain;
+  // 前鏡頭原始影像沒有鏡像：人往自己的右邊移，臉在影像中往左 → x 取負號
+  const x = -(mx - .5) * vw * z / fpx * (opt.flipX ? -1 : 1);
+  const y = -(my - .5) * vh * z / fpx * (opt.flipY ? -1 : 1) + H / 2 + .8;   // 鏡頭在螢幕上緣外約 0.8 公分
+  target.set(x, y, Math.max(12, Math.min(90, z)));
+}
+
+document.getElementById('goCam').onclick = async () => {
+  document.getElementById('start').style.display = 'none';
+  try { await startCam(); } catch (e) { mode = 'touch'; hud.textContent = '相機無法使用（' + (e.name || e.message) + '），改用手指拖曳'; }
+};
+document.getElementById('goTouch').onclick = () => { document.getElementById('start').style.display = 'none'; mode = 'touch'; };
+hud.onclick = () => document.getElementById('set').classList.toggle('show');
+document.getElementById('set').onclick = ev => {
+  const k = ev.target.dataset.k; if (!k) return;
+  if (k === 'flipX' || k === 'flipY') opt[k] = !opt[k];
+  if (k === 'near') opt.zGain *= .85;
+  if (k === 'far') opt.zGain *= 1.15;
+};
+
+// ---------- 動畫 ----------
+const clock = new THREE.Clock(), tmp = new THREE.Vector3();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const t = clock.getElapsedTime();
+  if (mode === 'cam') track(now);
+  if (mode === 'idle') target.set(Math.sin(t * .6) * 8, Math.sin(t * .4) * 3, 35);   // 開始前自動擺動，先看效果
+  eye.lerp(target, mode === 'cam' ? .35 : .15);                                       // 平滑，避免偵測抖動
+  applyCamera();
+
+  // 醫師：呼吸起伏、輕微左右晃、每 6 秒揮手一次、頭和視線轉向觀看者
+  body.scale.y = 1 + Math.sin(t * 2.2) * .015;
+  doc.rotation.z = Math.sin(t * 1.1) * .03;
+  const w = (t % 6) / 6;
+  if (w < .4) { armR.rotation.z = -2.5 + Math.sin(w / .4 * Math.PI * 6) * .35; armR.rotation.x = -.2; }
+  else { armR.rotation.z += (.25 - armR.rotation.z) * .1; armR.rotation.x *= .9; }
+  armL.rotation.z = -.25 - Math.sin(t * 2.2) * .03;
+  head.getWorldPosition(tmp);
+  const hx = Math.atan2(eye.x - tmp.x, eye.z - tmp.z), hy = Math.atan2(eye.y - (tmp.y + 1.2 * doc.scale.y), eye.z - tmp.z);
+  head.rotation.y += (Math.max(-.7, Math.min(.7, hx)) - head.rotation.y) * .15;
+  head.rotation.x += (Math.max(-.4, Math.min(.4, -hy)) - head.rotation.x) * .15;
+  ring.material.opacity = .45 + Math.sin(t * 3) * .25;
+  ring.scale.setScalar((1 + Math.sin(t * 3) * .05) * doc.scale.x);
+
+  drawEcg(now);
+  renderer.render(scene, camera);
+  if (mode === 'cam') hud.textContent = (lostAt ? '找不到臉，請正對鏡頭' : '追蹤中') + `　眼睛 x${eye.x.toFixed(1)} y${eye.y.toFixed(1)} 距離${eye.z.toFixed(0)}cm`;
+  else if (mode === 'touch') hud.textContent = '手指模式：拖曳改變視角';
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
