@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- 版本：立體急診醫師_20261211_1115（1115：房間殼不擋光、牆面不接影子；1100：頭部追蹤視差測試：Q 版急診醫師＋急救室，前鏡頭追臉，畫面依眼睛位置做離軸投影） -->
+<!-- 版本：立體急診醫師_20261211_1205（1205：眼睛放大、表情改柔和、角色不接陰影、白袍條紋修正；1150：1150：主角改動漫風（一般頭身、卡通渲染描邊、大眼、馬尾、眨眼）；1130：加呼吸器、超音波、輸液幫浦、無影燈、氧氣鋼瓶、抽吸瓶、手套盒、銳器盒、時鐘、白板、甦醒球；1115：房間殼不擋光、牆面不接影子；1100：頭部追蹤視差測試：Q 版急診醫師＋急救室，前鏡頭追臉，畫面依眼睛位置做離軸投影） -->
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
@@ -73,6 +73,7 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.1));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.bias = -.0008; sun.shadow.normalBias = .03;   // 避免白袍等雙面材質自我陰影出現條紋
 scene.add(sun, sun.target);
 
 // ---------- 小工具 ----------
@@ -171,10 +172,74 @@ function buildRoom() {
   mesh(new THREE.CylinderGeometry(.6 * s, .6 * s, .06, 5), M(0x9aa5ad), 0, .05, 0, iv);
   mesh(new THREE.BoxGeometry(.5 * s, .8 * s, .2 * s), M(0xcfefff, { transparent: true, opacity: .7 }), .35 * s, 5.4 * s, 0, iv);
 
+  // ---- 1130：補更多急救室設備（都放在後半部與牆上，前方留給醫師，避免貼到螢幕邊緣） ----
+  // 牆上時鐘
+  const clockT = canvasTex(128, 128, (g) => {
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill(); g.strokeStyle = '#333'; g.lineWidth = 6; g.stroke();
+    for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; g.fillStyle = '#333'; g.fillRect(64 + Math.sin(a) * 48 - 3, 64 - Math.cos(a) * 48 - 3, 6, 6); }
+    g.lineWidth = 6; g.beginPath(); g.moveTo(64, 64); g.lineTo(64, 26); g.moveTo(64, 64); g.lineTo(92, 74); g.stroke();
+  });
+  mesh(new THREE.CircleGeometry(.55 * s, 32), new THREE.MeshBasicMaterial({ map: clockT }), W / 2 - 1.4 * s, cy - 1.2 * s, -D + .03, room);
+  // 左牆白板
+  const boardT = canvasTex(256, 128, (g, w, h) => {
+    g.fillStyle = '#fbfbfb'; g.fillRect(0, 0, w, h); g.strokeStyle = '#90a4ae'; g.lineWidth = 8; g.strokeRect(0, 0, w, h);
+    g.fillStyle = '#1565c0'; g.font = 'bold 26px "PingFang TC", sans-serif'; g.fillText('急救室 床位', 14, 34);
+    g.fillStyle = '#c62828'; g.font = '20px sans-serif'; g.fillText('R1  CPR / ROSC', 14, 66); g.fillStyle = '#2e7d32'; g.fillText('R2  Trauma', 14, 94);
+  });
+  const wb = mesh(new THREE.PlaneGeometry(3 * s, 1.5 * s), new THREE.MeshBasicMaterial({ map: boardT }), -W / 2 + .03, fy + H * .64, -D + 8.5 * s, room); wb.rotation.y = Math.PI / 2;
+  // 呼吸器（急救車與醫師之間的後方）
+  const vent = new THREE.Group(); vent.position.set(-W / 2 + 3.3 * s, fy, -D + 1.4 * s); room.add(vent);
+  mesh(new THREE.CylinderGeometry(.6 * s, .6 * s, .1, 5), M(0x9aa5ad), 0, .08, 0, vent);
+  mesh(new THREE.CylinderGeometry(.08 * s, .08 * s, 2.6 * s, 8), M(0xb0bac2, { metalness: .6 }), 0, 1.4 * s, 0, vent);
+  mesh(new THREE.BoxGeometry(1.3 * s, 1.1 * s, .9 * s), M(0xeef2f4), 0, 3.2 * s, 0, vent);
+  mesh(new THREE.PlaneGeometry(.9 * s, .6 * s), M(0x0a2030, { emissive: 0x2a9fd6, emissiveIntensity: .7 }), 0, 3.3 * s, .46 * s, vent);
+  const vtube = mesh(new THREE.TorusGeometry(.7 * s, .07 * s, 8, 24, Math.PI), M(0x9fd3ff, { transparent: true, opacity: .85 }), .75 * s, 2.5 * s, .25 * s, vent);
+  vtube.rotation.z = -Math.PI / 2;
+  // 超音波機（左側中段）
+  const us = new THREE.Group(); us.position.set(-W / 2 + 1.0 * s, fy, -D + 6.2 * s); us.rotation.y = .5; room.add(us);
+  mesh(new THREE.BoxGeometry(1.2 * s, .3 * s, 1.0 * s), M(0xdfe5ea), 0, .3 * s, 0, us);
+  mesh(new THREE.BoxGeometry(.5 * s, 1.8 * s, .5 * s), M(0xc9d1d8), 0, 1.3 * s, 0, us);
+  mesh(new THREE.BoxGeometry(1.4 * s, .25 * s, 1.0 * s), M(0xeef2f4), 0, 2.3 * s, 0, us);
+  const usScr = new THREE.Group(); usScr.position.set(0, 3.0 * s, -.35 * s); usScr.rotation.x = -.2; us.add(usScr);
+  mesh(new THREE.BoxGeometry(1.2 * s, .85 * s, .08 * s), M(0x222831), 0, 0, 0, usScr);
+  mesh(new THREE.PlaneGeometry(1.0 * s, .65 * s), M(0x111111, { emissive: 0x9aa8b6, emissiveIntensity: .35 }), 0, 0, .05 * s, usScr);
+  mesh(new THREE.CapsuleGeometry(.08 * s, .3 * s, 4, 8), M(0x666c72), .55 * s, 2.55 * s, .3 * s, us);
+  [-.45, .45].forEach(dx => [-.35, .35].forEach(dz => { const w = mesh(new THREE.CylinderGeometry(.12 * s, .12 * s, .1, 12), M(0x222222), dx * s, .12 * s, dz * s, us); w.rotation.z = Math.PI / 2; }));
+  // 點滴架上的兩台輸液幫浦
+  [3.3, 3.95].forEach(y => {
+    mesh(new THREE.BoxGeometry(.55 * s, .45 * s, .4 * s), M(0xf1f4f6), -.3 * s, y * s, 0, iv);
+    mesh(new THREE.PlaneGeometry(.3 * s, .15 * s), M(0x002211, { emissive: 0x33ff99, emissiveIntensity: .7 }), -.3 * s, (y + .07) * s, .21 * s, iv);
+  });
+  // 床上方的無影燈
+  const lamp = new THREE.Group(); lamp.position.set(W / 2 - 2.2 * s, cy, -D + 4.5 * s); room.add(lamp);
+  mesh(new THREE.CylinderGeometry(.08 * s, .08 * s, 1.6 * s, 8), M(0xc0c8ce, { metalness: .6 }), 0, -.8 * s, 0, lamp);
+  mesh(new THREE.CylinderGeometry(.9 * s, .6 * s, .3 * s, 24), M(0xe9edf0), 0, -1.7 * s, 0, lamp);
+  const lampFace = mesh(new THREE.CircleGeometry(.75 * s, 24), M(0xffffff, { emissive: 0xfff6d0, emissiveIntensity: 1.2 }), 0, -1.86 * s, 0, lamp);
+  lampFace.rotation.x = Math.PI / 2; lampFace.castShadow = false;
+  // 氧氣鋼瓶（右側中段）
+  const o2 = new THREE.Group(); o2.position.set(W / 2 - .6 * s, fy, -D + 7.4 * s); room.add(o2);
+  mesh(new THREE.CylinderGeometry(.35 * s, .35 * s, 3.2 * s, 16), M(0x2e9e4f, { roughness: .4 }), 0, 1.7 * s, 0, o2);
+  mesh(new THREE.SphereGeometry(.35 * s, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), M(0x2e9e4f), 0, 3.3 * s, 0, o2);
+  mesh(new THREE.CylinderGeometry(.1 * s, .1 * s, .4 * s, 8), M(0xc0c8ce, { metalness: .8 }), 0, 3.75 * s, 0, o2);
+  mesh(new THREE.CylinderGeometry(.5 * s, .5 * s, .1, 12), M(0x555555), 0, .05, 0, o2);
+  // 牆上抽吸瓶（在氣體出口下方）
+  [-.35, .35].forEach(dx => {
+    const x = W / 2 - 2.2 * s + dx * s, y = fy + H * .5 - 1.0 * s;
+    mesh(new THREE.CylinderGeometry(.22 * s, .22 * s, .7 * s, 16), M(0xdff3ff, { transparent: true, opacity: .6 }), x, y, -D + .3 * s, room);
+    mesh(new THREE.CylinderGeometry(.24 * s, .24 * s, .1 * s, 16), M(0x1e88e5), x, y + .38 * s, -D + .3 * s, room);
+  });
+  // 右牆手套盒（三種尺寸）與黃色銳器盒
+  [[0x7e57c2, 0], [0x42a5f5, .7], [0x66bb6a, 1.4]].forEach(([c, dz]) =>
+    mesh(new THREE.BoxGeometry(.35 * s, .45 * s, .6 * s), M(c), W / 2 - .18 * s, fy + H * .62, -D + 8.6 * s + dz * s, room));
+  mesh(new THREE.BoxGeometry(.5 * s, .6 * s, .5 * s), M(0xf9c80e), W / 2 - .25 * s, fy + H * .45, -D + 9.6 * s, room);
+  // 床上的急救甦醒球（綠色球體＋面罩）
+  mesh(new THREE.SphereGeometry(.35 * s, 16, 12), M(0x43a047), .3 * s, 2.45 * s, .6 * s, bed).scale.set(1, .7, 1.6);
+  mesh(new THREE.ConeGeometry(.22 * s, .3 * s, 16), M(0xdfe9ef, { transparent: true, opacity: .85 }), .3 * s, 2.4 * s, 1.45 * s, bed).rotation.x = Math.PI / 2;
+
   // 醫師腳下的光環（全息感）
   ring.position.set(0, fy + .03, docZ());
   doc.position.set(0, fy, docZ());
-  doc.scale.setScalar(Math.min(s, H / 12));
+  doc.scale.setScalar(Math.min(s * .85, H * .62 / 8.5));
 
   sun.position.set(W * .3, cy + 6, 6); sun.target.position.set(0, fy, -D / 2);
   const sc = sun.shadow.camera; sc.left = -W; sc.right = W; sc.top = D; sc.bottom = -D; sc.near = 1; sc.far = 60; sc.updateProjectionMatrix();
@@ -202,58 +267,152 @@ function drawEcg(now) {
   ecg.t.needsUpdate = true;
 }
 
-// ---------- Q 版急診醫師（全部用基本幾何組成，原創造型） ----------
+// ---------- 動漫風急診醫師（原創角色；卡通渲染＋描邊，一般頭身比例） ----------
+// 三階色調讓陰影變成色塊，配合背面放大的黑色外殼做出動畫線條感
+const grad = new THREE.DataTexture(new Uint8Array([110, 110, 110, 255, 185, 185, 185, 255, 255, 255, 255, 255]), 3, 1);
+grad.minFilter = grad.magFilter = THREE.NearestFilter; grad.needsUpdate = true;
+const T = (c, o = {}) => new THREE.MeshToonMaterial(Object.assign({ color: c, gradientMap: grad }, o));
+const gradSoft = new THREE.DataTexture(new Uint8Array([205, 205, 205, 255, 235, 235, 235, 255, 255, 255, 255, 255]), 3, 1);
+gradSoft.minFilter = gradSoft.magFilter = THREE.NearestFilter; gradSoft.needsUpdate = true;
+const OUT = new THREE.MeshBasicMaterial({ color: 0x2a1d22, side: THREE.BackSide });
+function outline(m, k = 1.05) { const o = new THREE.Mesh(m.geometry, OUT); o.scale.setScalar(k); o.castShadow = false; m.add(o); return m; }
+const V2 = a => a.map(([x, y]) => new THREE.Vector2(x, y));
+
 const doc = new THREE.Group(); scene.add(doc);
-const skin = M(0xffd9b8), hairM = M(0x3a2a20, { roughness: .8 }), coatM = M(0xffffff, { roughness: .5, side: THREE.DoubleSide });
-const scrubM = M(0x2f78c4), black = M(0x111111, { roughness: .3 }), white = M(0xffffff, { emissive: 0xffffff, emissiveIntensity: .6 });
-const body = new THREE.Group(); body.position.y = 1.35; doc.add(body);
-// 腿與鞋
-[-.38, .38].forEach(x => {
-  mesh(new THREE.CapsuleGeometry(.3, .7, 6, 12), scrubM, x, .55, 0, doc);
-  mesh(new THREE.BoxGeometry(.5, .25, .8), M(0x333a44), x, .12, .12, doc);
-});
-// 身體：藍色刷手服＋前襟敞開的白袍
-mesh(new THREE.CylinderGeometry(.82, 1.0, 2.0, 24), scrubM, 0, 1.0, 0, body);
-const gap = .9;   // 白袍前方開口角度（弧度），露出裡面的刷手服
-mesh(new THREE.CylinderGeometry(.95, 1.28, 2.35, 32, 1, true, gap / 2, Math.PI * 2 - gap), coatM, 0, .9, 0, body);
-mesh(new THREE.CylinderGeometry(.93, .95, .12, 24), coatM, 0, 2.05, 0, body);              // 肩線
-[-1, 1].forEach(sd => {                                                                   // 翻領
-  const lap = mesh(new THREE.BoxGeometry(.32, .9, .06), coatM, sd * .3, 1.65, .9, body); lap.rotation.z = sd * .35; lap.rotation.x = -.15;
-});
-mesh(new THREE.BoxGeometry(.5, .45, .06), coatM, -.62, .35, 1.05, body);                   // 口袋
-mesh(new THREE.BoxGeometry(.5, .45, .06), coatM, .62, .35, 1.05, body);
-mesh(new THREE.CylinderGeometry(.04, .04, .4, 8), M(0x1e5bd6), .5, 1.6, .92, body);       // 胸前口袋的筆
-const badge = canvasTex(128, 64, (g, w, h) => {
-  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = '#c62828'; g.fillRect(0, 0, w, 18);
-  g.fillStyle = '#c62828'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.fillText('ER', w / 2, 56);
-});
-const bd = mesh(new THREE.PlaneGeometry(.42, .22), new THREE.MeshBasicMaterial({ map: badge }), -.5, 1.5, .99, body); bd.rotation.y = -.35;
-// 聽診器：掛在脖子的弧形管＋胸件
-const steth = mesh(new THREE.TorusGeometry(.55, .045, 8, 32, Math.PI * 1.25), M(0x333333, { roughness: .3 }), 0, 1.75, .25, body);
-steth.rotation.set(Math.PI / 2 + .5, 0, -Math.PI * .125);
-mesh(new THREE.CylinderGeometry(.13, .13, .07, 16), M(0xcfd6dc, { metalness: .9, roughness: .2 }), .38, 1.05, .98, body).rotation.x = Math.PI / 2;
-// 手臂（肩膀為軸心，右手會揮手）
-function arm(sd) {
-  const a = new THREE.Group(); a.position.set(sd * 1.0, 1.85, 0); body.add(a);
-  mesh(new THREE.CapsuleGeometry(.27, .9, 6, 12), coatM, 0, -.6, 0, a);
-  mesh(new THREE.SphereGeometry(.24, 16, 12), skin, 0, -1.2, 0, a);
-  a.rotation.z = sd * .25; return a;
-}
-const armL = arm(-1), armR = arm(1);
-// 頭（Q 版大頭）
-const head = new THREE.Group(); head.position.y = 2.25 + 1.35; doc.add(head);
-mesh(new THREE.SphereGeometry(1.35, 32, 24), skin, 0, 1.2, 0, head);
-const hair = mesh(new THREE.SphereGeometry(1.42, 32, 24, 0, Math.PI * 2, 0, Math.PI * .55), hairM, 0, 1.28, -.08, head);
-hair.rotation.x = -.35;
-[-.7, -.25, .25, .7].forEach((x, i) => mesh(new THREE.SphereGeometry(.38, 16, 12), hairM, x, 2.2 - Math.abs(x) * .3, .85 - Math.abs(x) * .25, head));  // 瀏海
+const skinM = T(0xffe9de, { gradientMap: gradSoft }), hairM = T(0x3b2f52), hairHi = T(0x8a7ab0), coatM = T(0xfbfcff, { side: THREE.DoubleSide });
+const scrubM = T(0x3a8fb7), pantsM = T(0x2b4766), shoeM = T(0xf2f4f6), metalM = T(0xd9e0e6);
+
+// 腿（大腿、小腿、白色護理鞋）
 [-1, 1].forEach(sd => {
-  mesh(new THREE.SphereGeometry(.2, 16, 12), black, sd * .48, 1.15, 1.22, head);                       // 眼睛
-  mesh(new THREE.SphereGeometry(.07, 8, 8), white, sd * .48 + .07, 1.24, 1.38, head);                 // 眼睛反光
-  const brow = mesh(new THREE.BoxGeometry(.32, .07, .05), hairM, sd * .48, 1.48, 1.25, head); brow.rotation.z = -sd * .12;
-  const blush = mesh(new THREE.CircleGeometry(.18, 20), M(0xff8f9a, { transparent: true, opacity: .55 }), sd * .82, .85, 1.12, head); blush.rotation.y = sd * .55;
-  mesh(new THREE.SphereGeometry(.2, 12, 10), skin, sd * 1.33, 1.1, 0, head);                          // 耳朵
+  outline(mesh(new THREE.CylinderGeometry(.26, .19, 2.2, 16), pantsM, sd * .24, 3.2, 0, doc));
+  outline(mesh(new THREE.CylinderGeometry(.19, .14, 2.0, 16), pantsM, sd * .24, 1.2, 0, doc));
+  outline(mesh(new THREE.BoxGeometry(.3, .22, .66), shoeM, sd * .24, .11, .1, doc));
 });
-const mouth = mesh(new THREE.TorusGeometry(.2, .045, 8, 20, Math.PI), M(0xa03030), 0, .78, 1.27, head); mouth.rotation.z = Math.PI;
+// 軀幹（刷手服，收腰的旋轉曲線）
+const torso = outline(mesh(new THREE.LatheGeometry(V2([[.5, 0], [.52, .4], [.44, .95], [.42, 1.15], [.5, 1.7], [.6, 2.25], [.62, 2.45], [.5, 2.62], [.2, 2.72], [0, 2.74]]), 28), scrubM, 0, 4.05, 0, doc));
+torso.scale.z = .72;
+// 及膝白袍：前方開襟露出刷手服
+const gapA = .75;
+const coat = mesh(new THREE.LatheGeometry(V2([[.86, -1.75], [.74, -.9], [.62, -.1], [.56, .6], [.53, 1.05], [.58, 1.7], [.67, 2.25], [.69, 2.45], [.55, 2.63], [.3, 2.74]]), 32, gapA / 2, Math.PI * 2 - gapA), coatM, 0, 4.05, 0, doc);
+coat.scale.z = .8;
+[-1, 1].forEach(sd => { const l = mesh(new THREE.BoxGeometry(.13, .95, .03), coatM, sd * .2, 6.25, .47, doc); l.rotation.z = sd * .28; l.rotation.x = -.12; });
+outline(mesh(new THREE.TorusGeometry(.25, .06, 8, 20), coatM, 0, 6.78, 0, doc)).rotation.x = Math.PI / 2;
+mesh(new THREE.BoxGeometry(.3, .32, .03), coatM, .4, 5.85, .44, doc).rotation.y = .55;              // 胸前口袋
+mesh(new THREE.CylinderGeometry(.025, .025, .38, 8), T(0x1e5bd6), .36, 6.0, .47, doc);            // 口袋裡的筆
+const badgeT = canvasTex(128, 64, (g, w, h) => {
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = '#c62828'; g.fillRect(0, 0, w, 16);
+  g.font = 'bold 30px sans-serif'; g.textAlign = 'center'; g.fillText('ER', w / 2, 52);
+});
+mesh(new THREE.PlaneGeometry(.34, .18), new THREE.MeshBasicMaterial({ map: badgeT }), -.38, 5.95, .43, doc).rotation.y = -.55;
+// 聽診器：沿曲線掛在脖子上，末端是銀色胸件
+const sthCurve = new THREE.CatmullRomCurve3([[-.22, 5.7, .5], [-.36, 6.35, .44], [-.3, 6.85, .1], [0, 6.95, -.24], [.3, 6.85, .1], [.36, 6.35, .44], [.2, 5.75, .52]].map(p => new THREE.Vector3(...p)));
+mesh(new THREE.TubeGeometry(sthCurve, 40, .035, 8), T(0x30343a), 0, 0, 0, doc);
+mesh(new THREE.CylinderGeometry(.1, .1, .05, 16), metalM, .2, 5.68, .54, doc).rotation.x = Math.PI / 2;
+// 脖子
+outline(mesh(new THREE.CylinderGeometry(.14, .16, .45, 14), skinM, 0, 6.95, 0, doc));
+
+// 手臂：肩→肘兩段，右手揮手、左手抱病歷板
+function makeArm(sd) {
+  const sh = new THREE.Group(); sh.position.set(sd * .72, 6.55, 0); doc.add(sh);
+  outline(mesh(new THREE.CylinderGeometry(.17, .14, 1.45, 14), coatM, 0, -.72, 0, sh));
+  const el = new THREE.Group(); el.position.y = -1.45; sh.add(el);
+  outline(mesh(new THREE.CylinderGeometry(.14, .12, 1.25, 14), coatM, 0, -.62, 0, el));
+  const hand = outline(mesh(new THREE.SphereGeometry(.12, 14, 10), skinM, 0, -1.33, 0, el)); hand.scale.set(.8, 1.2, .65);
+  sh.rotation.z = sd * .1; return { sh, el };
+}
+const armL = makeArm(-1), armR = makeArm(1);
+armL.sh.rotation.x = -.15; armL.el.rotation.x = -1.45;
+const clip = new THREE.Group(); clip.position.set(.12, -1.25, .05); clip.rotation.x = 1.45; armL.el.add(clip);
+outline(mesh(new THREE.BoxGeometry(.55, .75, .04), T(0x8d6e63), 0, 0, 0, clip));
+mesh(new THREE.PlaneGeometry(.46, .6), T(0xffffff), 0, -.03, .025, clip);
+mesh(new THREE.BoxGeometry(.2, .06, .05), metalM, 0, .35, .03, clip);
+
+// 頭：脖子為轉軸；頭型下半部收成尖下巴（動畫臉型）
+const r = .62;
+const head = new THREE.Group(); head.position.y = 7.12; doc.add(head);
+const hc = new THREE.Group(); hc.position.y = .63; head.add(hc);
+function jaw(geo) {
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    if (y < 0) { const k = -y / r; x *= 1 - .3 * k; z *= 1 - .1 * k; y *= 1.15; } else y *= 1.02;
+    p.setXYZ(i, x, y, z * .96);
+  }
+  geo.computeVertexNormals(); return geo;
+}
+outline(mesh(jaw(new THREE.SphereGeometry(r, 40, 30)), skinM, 0, 0, 0, hc), 1.04);
+[-1, 1].forEach(sd => mesh(new THREE.SphereGeometry(.1, 12, 10), skinM, sd * r * .93, -.05, -.02, hc).scale.set(.5, 1, .7));
+
+// 臉：畫在貼著臉前方的一片球面上（大眼、虹膜漸層、兩點反光、睫毛上揚）
+function faceTex(closed) {
+  return canvasTex(512, 512, (g) => {
+    g.clearRect(0, 0, 512, 512);
+    // 腮紅
+    [[118, 300], [394, 300]].forEach(([x, y]) => {
+      const rg = g.createRadialGradient(x, y, 4, x, y, 46); rg.addColorStop(0, 'rgba(255,120,140,.45)'); rg.addColorStop(1, 'rgba(255,120,140,0)');
+      g.fillStyle = rg; g.beginPath(); g.ellipse(x, y, 50, 26, 0, 0, 7); g.fill();
+    });
+    // 眉毛
+    g.strokeStyle = '#4a3a50'; g.lineCap = 'round'; g.lineWidth = 4;
+    [[150, -1], [362, 1]].forEach(([cx, d]) => { g.beginPath(); g.moveTo(cx - d * 48, 78); g.quadraticCurveTo(cx + d * 5, 66, cx + d * 58, 90); g.stroke(); });
+    [[150, -1], [362, 1]].forEach(([cx, d]) => {   // d：外眼角方向
+      const cy = 206, w = 162, h = 176;
+      if (closed) {
+        g.strokeStyle = '#24161c'; g.lineWidth = 8; g.beginPath(); g.moveTo(cx - d * w * .5, cy + 4); g.quadraticCurveTo(cx, cy + 30, cx + d * w * .55, cy); g.stroke();
+        g.lineWidth = 5; g.beginPath(); g.moveTo(cx + d * w * .55, cy); g.lineTo(cx + d * w * .68, cy - 10); g.stroke();
+        return;
+      }
+      // 眼睛輪廓：上緣＝睫毛弧線、下緣＝圓弧，眼白與虹膜都裁在裡面，不會超出睫毛
+      const ix = cx - d * w * .46, iy = cy - h * .04, ox = cx + d * w * .5, oy = cy - h * .16;
+      const upper = () => { g.moveTo(ix, iy); g.quadraticCurveTo(cx, cy - h * .74, ox, oy); };
+      g.save(); g.beginPath(); upper(); g.quadraticCurveTo(cx, cy + h * .6, ix, iy); g.closePath();
+      g.fillStyle = '#fff'; g.fill(); g.clip();
+      const ig = g.createLinearGradient(0, cy - h * .45, 0, cy + h * .45);
+      ig.addColorStop(0, '#16325c'); ig.addColorStop(.5, '#2c78bf'); ig.addColorStop(1, '#9fe0ff');
+      g.fillStyle = ig; g.beginPath(); g.ellipse(cx, cy + 2, w * .32, h * .42, 0, 0, 7); g.fill();
+      g.strokeStyle = '#102446'; g.lineWidth = 3; g.stroke();
+      g.fillStyle = '#0b1628'; g.beginPath(); g.ellipse(cx, cy, w * .12, h * .19, 0, 0, 7); g.fill();
+      g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.ellipse(cx, cy - h * .38, w * .6, h * .16, 0, 0, 7); g.fill();   // 上眼瞼投影
+      g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.ellipse(cx - 18, cy - 18, 18, 22, -.3, 0, 7); g.fill();
+      g.beginPath(); g.ellipse(cx + 22, cy + 34, 8, 7, 0, 0, 7); g.fill();
+      g.fillStyle = 'rgba(190,240,255,.5)'; g.beginPath(); g.ellipse(cx, cy + 40, w * .2, h * .08, 0, 0, 7); g.fill();
+      g.restore();
+      // 上睫毛：沿眼睛上緣，外眼角加一撇；下睫毛淡淡一筆
+      g.strokeStyle = '#24161c'; g.lineCap = 'round'; g.lineWidth = 10; g.beginPath(); upper(); g.stroke();
+      g.lineWidth = 6; g.beginPath(); g.moveTo(ox, oy); g.quadraticCurveTo(ox + d * 14, oy - 4, ox + d * 22, oy + 6); g.stroke();
+      g.strokeStyle = '#9a6a70'; g.lineWidth = 3; g.beginPath(); g.moveTo(cx - d * w * .12, cy + h * .3); g.quadraticCurveTo(cx + d * w * .2, cy + h * .32, cx + d * w * .4, cy + h * .14); g.stroke();
+    });
+    g.strokeStyle = '#d29a8c'; g.lineWidth = 3; g.beginPath(); g.moveTo(258, 290); g.lineTo(252, 302); g.stroke();   // 鼻子
+    g.strokeStyle = '#c45a5a'; g.lineWidth = 4; g.beginPath(); g.moveTo(238, 352); g.quadraticCurveTo(256, 362, 274, 352); g.stroke();  // 微笑
+  });
+}
+const faceOpen = faceTex(false), faceClosed = faceTex(true);
+const faceMat = new THREE.MeshBasicMaterial({ map: faceOpen, transparent: true, alphaTest: .03, depthWrite: false });
+const face = new THREE.Mesh(jaw(new THREE.SphereGeometry(r * 1.012, 48, 36, Math.PI / 2 - .8, 1.6, Math.PI * .38, Math.PI * .44)), faceMat);
+face.renderOrder = 2; hc.add(face);
+
+// 頭髮：頭頂、後髮、瀏海、鬢角、光澤圈、高馬尾（會隨動作擺動）
+const cap = outline(mesh(new THREE.SphereGeometry(r * 1.08, 36, 18, 0, Math.PI * 2, 0, Math.PI * .58), hairM, 0, .02, -.02, hc), 1.03);
+cap.rotation.x = -.25;
+outline(mesh(new THREE.SphereGeometry(r, 28, 20), hairM, 0, -.25 * r, -.5 * r, hc), 1.03).scale.set(1.04, 1.3, .7);
+const halo = mesh(new THREE.TorusGeometry(r * .99, .018, 6, 48), hairHi, 0, .5 * r, -.08, hc); halo.rotation.x = Math.PI / 2 - .25;
+for (let i = 0; i < 9; i++) {
+  const ph = -1.0 + i * .25, len = .26 + Math.abs(ph) * .42;
+  const b = outline(mesh(new THREE.ConeGeometry(.15, len, 8), hairM, Math.sin(ph) * r * 1.0, .58 * r - len / 2 + .16, Math.cos(ph) * r * .99 + .03, hc), 1.06);
+  b.scale.z = .45; b.rotation.set(Math.PI - .3, ph * .9, -ph * .3);
+}
+[-1, 1].forEach(sd => { const s2 = outline(mesh(new THREE.CylinderGeometry(.1, .03, 1.35, 10), hairM, sd * r * .9, -.42, .3 * r, hc), 1.06); s2.rotation.z = sd * .1; s2.scale.z = .6; });
+const tail = []; let tp = new THREE.Group(); tp.position.set(0, .55 * r, -.98 * r); hc.add(tp);
+outline(mesh(new THREE.TorusGeometry(.09, .035, 8, 16), T(0x3fb5a8), 0, 0, 0, tp));      // 髮圈
+for (let i = 0; i < 5; i++) {
+  const g = new THREE.Group(); if (i) g.position.y = -.46; tp.add(g);
+  outline(mesh(new THREE.CapsuleGeometry(.17 - .026 * i, .3, 6, 12), hairM, 0, -.23, 0, g), 1.06);
+  tail.push(g); tp = g;
+}
+tail[0].rotation.x = .45;
+
+doc.traverse(o => { if (o.isMesh) o.receiveShadow = false; });
+
 // 腳下光環
 const ring = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.0, 48), new THREE.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: .7, side: THREE.DoubleSide }));
 ring.rotation.x = -Math.PI / 2; scene.add(ring);
@@ -261,6 +420,7 @@ ring.rotation.x = -Math.PI / 2; scene.add(ring);
 // ---------- 眼睛位置 → 離軸投影 ----------
 // 把螢幕當成一扇窗：相機放在觀看者眼睛的位置，視錐的四邊對齊螢幕四邊，畫面就會像真的有深度
 const eye = new THREE.Vector3(0, 0, 35), target = eye.clone();
+window.__dbg = { eye, target, doc, scene };   // 測試用：在主控台調整視點
 function applyCamera() {
   const n = .5, f = 300, e = eye;
   camera.position.copy(e); camera.quaternion.identity(); camera.updateMatrixWorld();
@@ -334,17 +494,18 @@ function loop(now) {
   eye.lerp(target, mode === 'cam' ? .35 : .15);                                       // 平滑，避免偵測抖動
   applyCamera();
 
-  // 醫師：呼吸起伏、輕微左右晃、每 6 秒揮手一次、頭和視線轉向觀看者
-  body.scale.y = 1 + Math.sin(t * 2.2) * .015;
-  doc.rotation.z = Math.sin(t * 1.1) * .03;
-  const w = (t % 6) / 6;
-  if (w < .4) { armR.rotation.z = -2.5 + Math.sin(w / .4 * Math.PI * 6) * .35; armR.rotation.x = -.2; }
-  else { armR.rotation.z += (.25 - armR.rotation.z) * .1; armR.rotation.x *= .9; }
-  armL.rotation.z = -.25 - Math.sin(t * 2.2) * .03;
-  head.getWorldPosition(tmp);
-  const hx = Math.atan2(eye.x - tmp.x, eye.z - tmp.z), hy = Math.atan2(eye.y - (tmp.y + 1.2 * doc.scale.y), eye.z - tmp.z);
-  head.rotation.y += (Math.max(-.7, Math.min(.7, hx)) - head.rotation.y) * .15;
-  head.rotation.x += (Math.max(-.4, Math.min(.4, -hy)) - head.rotation.x) * .15;
+  // 醫師：呼吸、身體輕晃、每 7 秒揮手、馬尾擺動、眨眼、頭轉向觀看者
+  torso.scale.y = 1 + Math.sin(t * 2.0) * .008;
+  doc.rotation.y = Math.sin(t * .7) * .06;
+  const w = (t % 7) / 7;
+  if (w < .35) { armR.sh.rotation.z += (2.5 - armR.sh.rotation.z) * .15; armR.el.rotation.z = .35 + Math.sin(w / .35 * Math.PI * 6) * .35; }
+  else { armR.sh.rotation.z += (.1 - armR.sh.rotation.z) * .08; armR.el.rotation.z *= .9; }
+  tail.forEach((g, i) => { g.rotation.z = Math.sin(t * 1.7 - i * .7) * (.05 + i * .02); if (i) g.rotation.x = .06 + Math.sin(t * 1.3 - i * .5) * .03; });
+  faceMat.map = ((t + 1.3) % 4.2) < .13 ? faceClosed : faceOpen;
+  hc.getWorldPosition(tmp);
+  const hx = Math.atan2(eye.x - tmp.x, eye.z - tmp.z) - doc.rotation.y, hy = Math.atan2(eye.y - tmp.y, eye.z - tmp.z);
+  head.rotation.y += (Math.max(-.6, Math.min(.6, hx)) - head.rotation.y) * .12;
+  head.rotation.x += (Math.max(-.3, Math.min(.3, -hy)) - head.rotation.x) * .12;
   ring.material.opacity = .45 + Math.sin(t * 3) * .25;
   ring.scale.setScalar((1 + Math.sin(t * 3) * .05) * doc.scale.x);
 
